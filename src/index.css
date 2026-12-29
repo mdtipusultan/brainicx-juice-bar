@@ -1,0 +1,256 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: 'Fredoka', system-ui, sans-serif;
+    --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+    overflow-x: hidden;
+  }
+
+  body {
+    margin: 0;
+    padding: 0;
+    overflow-x: hidden;
+    background-color: #dbd8e9;
+    color: #1c1931;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+/* Signature 3D puffy cream typography matching the video */
+.puff-title {
+  font-family: var(--font-display);
+  font-weight: 700;
+  color: #fffaf2;
+  letter-spacing: -0.015em;
+  line-height: 0.94;
+  text-shadow:
+    0 2px 0 rgba(255, 255, 255, 0.95),
+    0 6px 0 rgba(196, 187, 219, 0.45),
+    0 14px 28px rgba(84, 70, 122, 0.18),
+    -1px -1px 0 rgba(255, 255, 255, 0.85);
+  -webkit-text-stroke: 1.5px rgba(255, 255, 255, 0.65);
+}
+
+.puff-title-warm {
+  font-family: var(--font-display);
+  font-weight: 700;
+  color: #fdf2dc;
+  letter-spacing: -0.015em;
+  line-height: 0.94;
+  text-shadow:
+    0 2px 0 rgba(255, 252, 245, 0.9),
+    0 6px 0 rgba(212, 184, 146, 0.48),
+    0 16px 32px rgba(132, 92, 48, 0.18),
+    -1px -1px 0 rgba(255, 255, 255, 0.75);
+  -webkit-text-stroke: 1px rgba(242, 224, 198, 0.6);
+}
+
+.puff-title-peach {
+  font-family: var(--font-display);
+  font-weight: 700;
+  color: #fff7ec;
+  letter-spacing: -0.015em;
+  line-height: 0.94;
+  text-shadow:
+    0 2px 0 rgba(255, 255, 255, 0.88),
+    0 6px 0 rgba(216, 145, 108, 0.45),
+    0 14px 28px rgba(140, 74, 42, 0.2);
+}
+
+/* Soft glassmorphism cards */
+.glass-card-light {
+  background: rgba(255, 255, 255, 0.42);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  box-shadow:
+    0 12px 32px rgba(48, 38, 82, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+.glass-card-warm {
+  background: rgba(255, 250, 242, 0.5);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  box-shadow:
+    0 12px 28px rgba(124, 82, 42, 0.09),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+.glass-card-peach {
+  background: rgba(255, 244, 235, 0.36);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.62);
+  box-shadow:
+    0 12px 30px rgba(146, 76, 42, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.72);
+}
+
+.glass-card-dark {
+  background: rgba(34, 30, 58, 0.55);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow:
+    0 16px 36px rgba(6, 5, 18, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+
+.iridescent-card {
+  background: linear-gradient(
+    130deg,
+    rgba(255, 224, 236, 0.72) 0%,
+    rgba(220, 214, 252, 0.78) 48%,
+    rgba(196, 232, 248, 0.76) 100%
+  );
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow:
+    0 14px 36px rgba(84, 72, 134, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92);
+}
+
+.iridescent-btn {
+  background: linear-gradient(110deg, #f3d2bd 0%, #dcd0fa 52%, #b8cefb 100%);
+  box-shadow:
+    0 10px 26px rgba(142, 122, 210, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  transition: transform 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease;
+}
+
+.iridescent-btn:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    0 14px 32px rgba(142, 122, 210, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  filter: brightness(1.03);
+}
+
+.iridescent-btn:active {
+  transform: translateY(0px) scale(0.98);
+}
+
+/* Custom sleek range sliders */
+input[type='range'].glass-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.65);
+  outline: none;
+  cursor: pointer;
+}
+
+input[type='range'].glass-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: radial-gradient(circle at 35% 35%, #fff 0%, #f3e4d0 100%);
+  border: 2px solid #ffffff;
+  box-shadow: 0 3px 8px rgba(45, 35, 75, 0.25);
+  transition: transform 0.15s ease;
+}
+
+input[type='range'].glass-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.18);
+}
+
+input[type='range'].glass-slider::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 2px solid #ffffff;
+  box-shadow: 0 3px 8px rgba(45, 35, 75, 0.25);
+}
+
+input[type='range'].glass-slider-dark {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.26);
+  outline: none;
+  cursor: pointer;
+}
+
+input[type='range'].glass-slider-dark::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 0 12px rgba(255, 255, 255, 0.65);
+  transition: transform 0.15s ease;
+}
+
+input[type='range'].glass-slider-dark::-webkit-slider-thumb:hover {
+  transform: scale(1.2);
+}
+
+/* Soft edge masking so studio photos melt invisibly into section colors */
+.mask-soft-edges {
+  -webkit-mask-image: radial-gradient(ellipse 88% 92% at 50% 50%, #000 68%, transparent 100%);
+  mask-image: radial-gradient(ellipse 88% 92% at 50% 50%, #000 68%, transparent 100%);
+}
+
+.mask-horizontal-soft {
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 10%, #000 90%, transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0%, #000 10%, #000 90%, transparent 100%);
+}
+
+@keyframes floatSlow {
+  0%, 100% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-10px) rotate(3deg);
+  }
+}
+
+@keyframes ripplePulse {
+  0% {
+    transform: translate(-50%, -50%) scale(0.84);
+    opacity: 0.72;
+  }
+  70% {
+    opacity: 0.35;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1.28);
+    opacity: 0;
+  }
+}
+
+.animate-float-slow {
+  animation: floatSlow 5.5s ease-in-out infinite;
+}
+
+.animate-ripple-1 {
+  animation: ripplePulse 3.4s ease-out infinite;
+}
+
+.animate-ripple-2 {
+  animation: ripplePulse 3.4s ease-out 1.15s infinite;
+}
+
+.animate-ripple-3 {
+  animation: ripplePulse 3.4s ease-out 2.3s infinite;
+}
