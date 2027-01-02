@@ -1,6 +1,16 @@
-import { motion, AnimatePresence } from 'framer-motion'
+import { useRef } from 'react'
+import { motion, AnimatePresence, useScroll, useTransform } from 'framer-motion'
 import { ChevronLeft, ChevronRight, Heart, ShoppingBag } from 'lucide-react'
 import { BRAINICX_DRINKS, ICE_LABELS } from '../data/drinks'
+
+const BOKEH_PARTICLES = [
+  { left: '42%', top: '24%', size: 6, delay: 0 },
+  { left: '56%', top: '18%', size: 8, delay: 1.4 },
+  { left: '48%', top: '34%', size: 5, delay: 2.3 },
+  { left: '61%', top: '42%', size: 7, delay: 0.8 },
+  { left: '35%', top: '48%', size: 5, delay: 1.9 },
+  { left: '53%', top: '58%', size: 6, delay: 2.9 },
+]
 
 export default function ReadyToGoStage({
   selectedDrinkIdx,
@@ -15,6 +25,13 @@ export default function ReadyToGoStage({
   onToggleFavorite,
   onOrderNow,
 }) {
+  const sectionRef = useRef(null)
+  const { scrollYProgress } = useScroll({
+    target: sectionRef,
+    offset: ['start end', 'end start'],
+  })
+  const imgScale = useTransform(scrollYProgress, [0, 0.5, 1], [1.06, 1.0, 1.03])
+
   const drink = BRAINICX_DRINKS[selectedDrinkIdx]
 
   const prevDrink = () =>
@@ -25,18 +42,44 @@ export default function ReadyToGoStage({
   return (
     <section
       id="ready"
+      ref={sectionRef}
       className="relative w-full overflow-hidden flex flex-col bg-[#0e101d]"
     >
       {/* Top Dramatic Midnight Velvet Stage */}
       <div className="relative min-h-[78vh] w-full flex items-center py-20 sm:py-24">
-        {/* Background studio hero photo */}
+        {/* Background studio hero photo with smooth scroll-linked settle */}
         <div className="pointer-events-none absolute inset-0 overflow-hidden">
-          <img
+          <motion.img
+            style={{ scale: imgScale, filter: drink.filterStyle }}
             src="/images/stage4-ready.jpg"
             alt={drink.name}
-            className="h-full w-full object-cover object-center transition-all duration-700"
-            style={{ filter: drink.filterStyle }}
+            className="h-full w-full object-cover object-center transition-[filter] duration-700 will-change-transform"
           />
+
+          {/* Breathing studio spotlight halo behind the drink */}
+          <div
+            className="animate-liquid-pulse absolute inset-0"
+            style={{
+              background:
+                'radial-gradient(ellipse 38% 48% at 50% 48%, rgba(255,226,192,0.16) 0%, rgba(168,144,245,0.08) 45%, rgba(14,16,29,0) 76%)',
+            }}
+          />
+
+          {/* Floating velvet bokeh dust sparkles */}
+          {BOKEH_PARTICLES.map((p, idx) => (
+            <span
+              key={idx}
+              className="animate-ambient-drift hidden sm:block absolute rounded-full bg-[#fff5e4]/55 blur-[1px]"
+              style={{
+                left: p.left,
+                top: p.top,
+                width: p.size,
+                height: p.size,
+                animationDelay: `${p.delay}s`,
+              }}
+            />
+          ))}
+
           <div
             className="absolute inset-0"
             style={{
@@ -53,7 +96,7 @@ export default function ReadyToGoStage({
             initial={{ opacity: 0, x: -24 }}
             whileInView={{ opacity: 1, x: 0 }}
             viewport={{ once: true, amount: 0.3 }}
-            transition={{ duration: 0.7 }}
+            transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
             className="lg:col-span-4 text-[#faf6ee]"
           >
             <span className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.16em] text-white/90 backdrop-blur-md">
@@ -80,13 +123,15 @@ export default function ReadyToGoStage({
             </AnimatePresence>
 
             <div className="mt-6 flex items-center gap-3">
-              <button
+              <motion.button
+                whileHover={{ scale: 1.03 }}
+                whileTap={{ scale: 0.96 }}
                 onClick={onOrderNow}
                 className="inline-flex items-center gap-2 rounded-full bg-white/16 border border-white/30 px-6 py-2.5 text-xs font-bold text-white backdrop-blur-md hover:bg-white/26 transition cursor-pointer"
               >
                 <ShoppingBag className="h-3.5 w-3.5" />
                 <span>Shop Now</span>
-              </button>
+              </motion.button>
             </div>
 
             {/* Carousel Controls */}
@@ -128,21 +173,22 @@ export default function ReadyToGoStage({
             initial={{ opacity: 0, x: 24 }}
             whileInView={{ opacity: 1, x: 0 }}
             viewport={{ once: true, amount: 0.3 }}
-            transition={{ duration: 0.7 }}
+            transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
             className="lg:col-span-4 lg:ml-auto flex flex-col gap-4 w-full max-w-[290px]"
           >
             {/* Sweetness Panel */}
             <div className="glass-card-dark rounded-[22px] p-5 text-white">
               <div className="mb-3 flex items-center justify-between text-xs font-bold">
                 <span>Sweetness Level</span>
-                <span className="text-[#f4d7ba]">{sweetness}%</span>
+                <span className="text-[#f4d7ba] tabular-nums">{sweetness}%</span>
               </div>
               <div className="grid grid-cols-3 gap-2">
                 {[0, 50, 100].map((lvl) => {
                   const active = sweetness === lvl || (lvl === 100 && sweetness > 100)
                   return (
-                    <button
+                    <motion.button
                       key={lvl}
+                      whileTap={{ scale: 0.94 }}
                       onClick={() => setSweetness(lvl)}
                       className={`rounded-full py-2 text-[11px] font-bold transition-all cursor-pointer ${
                         active
@@ -151,7 +197,7 @@ export default function ReadyToGoStage({
                       }`}
                     >
                       {lvl}%
-                    </button>
+                    </motion.button>
                   )
                 })}
               </div>
@@ -178,8 +224,9 @@ export default function ReadyToGoStage({
                   { label: 'Normal', val: 3 },
                   { label: 'Extra', val: 4 },
                 ].map((opt) => (
-                  <button
+                  <motion.button
                     key={opt.label}
+                    whileTap={{ scale: 0.94 }}
                     onClick={() => setIceLevel(opt.val)}
                     className={`rounded-full py-1.5 text-[11px] font-semibold transition cursor-pointer ${
                       iceLevel === opt.val
@@ -188,7 +235,7 @@ export default function ReadyToGoStage({
                     }`}
                   >
                     {opt.label}
-                  </button>
+                  </motion.button>
                 ))}
               </div>
             </div>

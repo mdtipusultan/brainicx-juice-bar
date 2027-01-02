@@ -254,3 +254,62 @@ input[type='range'].glass-slider-dark::-webkit-slider-thumb:hover {
 .animate-ripple-3 {
   animation: ripplePulse 3.4s ease-out 2.3s infinite;
 }
+
+@keyframes shimmerSweep {
+  0% {
+    transform: translateX(-140%) skewX(-18deg);
+  }
+  100% {
+    transform: translateX(240%) skewX(-18deg);
+  }
+}
+
+@keyframes ambientDrift {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.45;
+  }
+  50% {
+    transform: translate3d(0, -18px, 0) scale(1.08);
+    opacity: 0.85;
+  }
+}
+
+@keyframes liquidPulse {
+  0%, 100% {
+    transform: scale(1) translateY(0);
+    opacity: 0.55;
+  }
+  50% {
+    transform: scale(1.06) translateY(-6px);
+    opacity: 0.82;
+  }
+}
+
+.iridescent-btn {
+  position: relative;
+  overflow: hidden;
+}
+
+.iridescent-btn::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.55) 50%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  animation: shimmerSweep 3.8s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.animate-ambient-drift {
+  animation: ambientDrift 6.5s ease-in-out infinite;
+}
+
+.animate-liquid-pulse {
+  animation: liquidPulse 5.2s ease-in-out infinite;
+}
