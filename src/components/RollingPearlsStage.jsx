@@ -13,7 +13,7 @@ import {
 } from 'lucide-react'
 import { PEARL_STYLES } from '../data/drinks'
 
-// Quadratic/Cubic Bezier helpers for rolling pearls along curved glass tubes
+// Cubic Bezier evaluation for rolling pearls along curved glass tubes
 function cubicBezier(p0, p1, p2, p3, t) {
   const mt = 1 - t
   const mt2 = mt * mt
@@ -21,6 +21,90 @@ function cubicBezier(p0, p1, p2, p3, t) {
   return {
     x: mt2 * mt * p0.x + 3 * mt2 * t * p1.x + 3 * mt * t2 * p2.x + t2 * t * p3.x,
     y: mt2 * mt * p0.y + 3 * mt2 * t * p1.y + 3 * mt * t2 * p2.y + t2 * t * p3.y,
+  }
+}
+
+// Normalized cup geometry measured directly from /public/images/stage1-cup.jpg (1152x864)
+const CUP_NORM = {
+  cx: 0.5,
+  rimBackY: 0.26,
+  rimCenterY: 0.282,
+  rimFrontY: 0.305,
+  rimOuterHalfW: 0.151,
+  rimInnerHalfW: 0.136,
+  wallTopY: 0.312,
+  wallTopHalfW: 0.131,
+  wallMidY: 0.805,
+  wallMidHalfW: 0.097,
+  baseY: 0.868,
+  baseHalfW: 0.088,
+  baseCurveH: 0.014,
+}
+
+function getCupMetrics(containerRect, imgRect) {
+  const imgX = imgRect.left - containerRect.left
+  const imgY = imgRect.top - containerRect.top
+  const imgW = imgRect.width
+  const imgH = imgRect.height
+
+  const cx = imgX + imgW * CUP_NORM.cx
+  const rimBackY = imgY + imgH * CUP_NORM.rimBackY
+  const rimCenterY = imgY + imgH * CUP_NORM.rimCenterY
+  const rimFrontY = imgY + imgH * CUP_NORM.rimFrontY
+  const rimOuterHalfW = imgW * CUP_NORM.rimOuterHalfW
+  const rimInnerHalfW = imgW * CUP_NORM.rimInnerHalfW
+  const wallTopY = imgY + imgH * CUP_NORM.wallTopY
+  const wallTopHalfW = imgW * CUP_NORM.wallTopHalfW
+  const wallMidY = imgY + imgH * CUP_NORM.wallMidY
+  const wallMidHalfW = imgW * CUP_NORM.wallMidHalfW
+  const baseY = imgY + imgH * CUP_NORM.baseY
+  const baseHalfW = imgW * CUP_NORM.baseHalfW
+  const baseCurveH = imgH * CUP_NORM.baseCurveH
+
+  // Exact inner half-width of the tapered cup at any canvas y
+  const innerHalfWAtY = (y) => {
+    if (y <= wallTopY) return wallTopHalfW
+    if (y <= wallMidY) {
+      const t = (y - wallTopY) / Math.max(1, wallMidY - wallTopY)
+      return wallTopHalfW + (wallMidHalfW - wallTopHalfW) * t
+    }
+    const t = Math.min(1, (y - wallMidY) / Math.max(1, baseY - wallMidY))
+    return wallMidHalfW + (baseHalfW - wallMidHalfW) * t
+  }
+
+  // Elliptical inner floor y at horizontal offset dx from center
+  const floorYAtX = (x) => {
+    const ratio = Math.min(1, Math.abs(x - cx) / Math.max(1, baseHalfW))
+    return baseY - baseCurveH * (1 - Math.sqrt(Math.max(0, 1 - ratio * ratio)))
+  }
+
+  // Actually, a cup bottom curves UP at the left/right edges (lowest at center, higher at sides)
+  const curvedFloorY = (x) => {
+    const ratio = Math.min(1, Math.abs(x - cx) / Math.max(1, baseHalfW))
+    return baseY + baseCurveH * Math.sqrt(Math.max(0, 1 - ratio * ratio)) - baseCurveH * 0.85
+  }
+
+  return {
+    imgX,
+    imgY,
+    imgW,
+    imgH,
+    cx,
+    rimBackY,
+    rimCenterY,
+    rimFrontY,
+    rimOuterHalfW,
+    rimInnerHalfW,
+    wallTopY,
+    wallTopHalfW,
+    wallMidY,
+    wallMidHalfW,
+    baseY,
+    baseHalfW,
+    baseCurveH,
+    innerHalfWAtY,
+    floorYAtX,
+    curvedFloorY,
   }
 }
 
@@ -38,62 +122,305 @@ export default function RollingPearlsStage({
   isPlaying,
   setIsPlaying,
 }) {
+  const containerRef = useRef(null)
+  const cupImgRef = useRef(null)
   const canvasRef = useRef(null)
   const styleRef = useRef(PEARL_STYLES[0])
-  const configRef = useRef({ pearls, pearlSize, dropSpeed, isPlaying })
+  const configRef = useRef({ pearls, pearlSize, chewiness, dropSpeed, isPlaying })
 
   useEffect(() => {
     styleRef.current = PEARL_STYLES.find((s) => s.id === pearlStyleId) || PEARL_STYLES[0]
   }, [pearlStyleId])
 
   useEffect(() => {
-    configRef.current = { pearls, pearlSize, dropSpeed, isPlaying }
-  }, [pearls, pearlSize, dropSpeed, isPlaying])
+    configRef.current = { pearls, pearlSize, chewiness, dropSpeed, isPlaying }
+  }, [pearls, pearlSize, chewiness, dropSpeed, isPlaying])
 
   useEffect(() => {
     const canvas = canvasRef.current
-    if (!canvas) return
+    const container = containerRef.current
+    const cupImg = cupImgRef.current
+    if (!canvas || !container || !cupImg) return
     const ctx = canvas.getContext('2d')
 
     let animId
     let lastTime = performance.now()
     let spawnTimer = 0
-    const rolling = [] // pearls moving through left & right tubes
-    const settled = [] // pearls resting in the bottom of the cup
-    const falling = [] // pearls dropping from tube exits into cup
+    const rolling = [] // pearls traveling inside the curved glass tubes
+    const falling = [] // pearls dropping from tube exits into the cup
+    const settled = [] // pearls piled organically inside the bottom of the cup
+
+    const getMetrics = () => {
+      const cRect = container.getBoundingClientRect()
+      const iRect = cupImg.getBoundingClientRect()
+      if (iRect.width < 10 || iRect.height < 10) return null
+      return { w: cRect.width, h: cRect.height, cup: getCupMetrics(cRect, iRect) }
+    }
+
+    const computePearlRadius = (cup, sizePct) => {
+      // Scale pearl radius strictly relative to the rendered cup width so ~50 pearls form a low, realistic pile
+      const baseRatio = 0.0115 + (sizePct / 100) * 0.006 // ~1.15% to 1.75% of cup image width
+      return Math.max(5.5, Math.min(12.5, cup.imgW * baseRatio))
+    }
+
+    const clampInsideCup = (p, cup, r) => {
+      // Keep pearl vertically above inner curved floor
+      const floorY = cup.curvedFloorY(p.x) - r
+      if (p.y > floorY) {
+        p.y = floorY
+        if (p.vy > 0) p.vy *= -0.18
+        p.vx *= 0.72
+      }
+
+      // Keep pearl horizontally inside tapered inner walls
+      const maxHalf = Math.max(r * 0.5, cup.innerHalfWAtY(p.y) - r * 1.08)
+      if (p.x < cup.cx - maxHalf) {
+        p.x = cup.cx - maxHalf
+        if (p.vx < 0) p.vx = Math.abs(p.vx) * 0.28
+      } else if (p.x > cup.cx + maxHalf) {
+        p.x = cup.cx + maxHalf
+        if (p.vx > 0) p.vx = -Math.abs(p.vx) * 0.28
+      }
+    }
+
+    // Resolve circle-circle overlaps so pearls stack naturally without clipping outside
+    const relaxSettled = (cup, r, iterations = 3) => {
+      for (let iter = 0; iter < iterations; iter++) {
+        for (let i = 0; i < settled.length; i++) {
+          const a = settled[i]
+          const ra = r + a.rOffset * 0.35
+          for (let j = i + 1; j < settled.length; j++) {
+            const b = settled[j]
+            const rb = r + b.rOffset * 0.35
+            const dx = b.x - a.x
+            const dy = b.y - a.y
+            const minDist = (ra + rb) * 0.96
+            const distSq = dx * dx + dy * dy
+            if (distSq > 0 && distSq < minDist * minDist) {
+              const dist = Math.sqrt(distSq)
+              const overlap = (minDist - dist) * 0.52
+              const nx = dx / dist
+              const ny = dy / dist
+              a.x -= nx * overlap
+              a.y -= ny * overlap
+              b.x += nx * overlap
+              b.y += ny * overlap
+            } else if (distSq === 0) {
+              a.x -= 0.5
+              b.x += 0.5
+            }
+          }
+          clampInsideCup(a, cup, ra)
+        }
+      }
+    }
+
+    const createSettledPearl = (cup, r, index) => {
+      const innerBottom = cup.baseHalfW - r * 1.15
+      const frac = ((index * 0.61803398875) % 1) * 2 - 1 // golden-ratio spread
+      const row = Math.floor(index / 7)
+      return {
+        x: cup.cx + frac * innerBottom * 0.92,
+        y: cup.baseY - r - row * (r * 1.55) - (index % 3) * 1.5,
+        vx: 0,
+        vy: 0,
+        rOffset: ((index % 5) - 2) * 0.45,
+      }
+    }
+
+    const seedCup = () => {
+      const m = getMetrics()
+      if (!m) return
+      const r = computePearlRadius(m.cup, configRef.current.pearlSize)
+      settled.length = 0
+      const count = Math.min(configRef.current.pearls, 72)
+      for (let i = 0; i < count; i++) {
+        settled.push(createSettledPearl(m.cup, r, i))
+      }
+      relaxSettled(m.cup, r, 14)
+    }
 
     const resize = () => {
-      const rect = canvas.getBoundingClientRect()
+      const rect = container.getBoundingClientRect()
       const dpr = Math.min(window.devicePixelRatio || 1, 2)
-      canvas.width = rect.width * dpr
-      canvas.height = rect.height * dpr
+      canvas.width = Math.max(1, rect.width * dpr)
+      canvas.height = Math.max(1, rect.height * dpr)
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     }
 
     resize()
-    window.addEventListener('resize', resize)
-
-    // Pre-populate settled pearls inside the cup for immediate visual richness
-    const seedCup = () => {
-      const rect = canvas.getBoundingClientRect()
-      const cx = rect.width / 2
-      const baseBottom = rect.height * 0.785
-      settled.length = 0
-      const count = Math.min(configRef.current.pearls, 65)
-      for (let i = 0; i < count; i++) {
-        const row = Math.floor(i / 8)
-        const col = i % 8
-        const spread = (col - 3.5) * (rect.width * 0.017)
-        const jitterX = Math.sin(i * 12.7) * 5
-        const jitterY = Math.cos(i * 9.3) * 3
-        settled.push({
-          x: cx + spread * (1 + row * 0.03) + jitterX,
-          y: baseBottom - row * 12 + jitterY,
-          rOffset: (i % 3) * 0.7,
-        })
-      }
-    }
     seedCup()
+
+    const handleResize = () => {
+      resize()
+      seedCup()
+    }
+    const handleImgLoad = () => {
+      resize()
+      seedCup()
+    }
+
+    window.addEventListener('resize', handleResize)
+    cupImg.addEventListener('load', handleImgLoad)
+
+    const getTubePaths = (w, cup) => {
+      const tubeOffsetY = cup.imgH * 0.032
+      // Left curved tube ending right inside the left-upper mouth of the cup
+      const left = {
+        p0: { x: -45, y: cup.rimCenterY - cup.imgH * 0.11 },
+        p1: { x: Math.max(40, cup.cx - cup.rimOuterHalfW - (w * 0.18)), y: cup.rimCenterY - cup.imgH * 0.02 },
+        p2: { x: cup.cx - cup.rimOuterHalfW - cup.imgW * 0.055, y: cup.rimCenterY + cup.imgH * 0.055 },
+        p3: { x: cup.cx - cup.rimInnerHalfW * 0.48, y: cup.rimCenterY - tubeOffsetY },
+      }
+      // Right curved tube ending right inside the right-upper mouth of the cup
+      const right = {
+        p0: { x: w + 45, y: cup.rimCenterY - cup.imgH * 0.13 },
+        p1: { x: Math.min(w - 40, cup.cx + cup.rimOuterHalfW + (w * 0.18)), y: cup.rimCenterY - cup.imgH * 0.03 },
+        p2: { x: cup.cx + cup.rimOuterHalfW + cup.imgW * 0.055, y: cup.rimCenterY + cup.imgH * 0.055 },
+        p3: { x: cup.cx + cup.rimInnerHalfW * 0.48, y: cup.rimCenterY - tubeOffsetY },
+      }
+      return { left, right }
+    }
+
+    const drawTubeLayer = (path, tubeW, mode) => {
+      ctx.save()
+      ctx.beginPath()
+      ctx.moveTo(path.p0.x, path.p0.y)
+      ctx.bezierCurveTo(path.p1.x, path.p1.y, path.p2.x, path.p2.y, path.p3.x, path.p3.y)
+      ctx.lineCap = 'round'
+
+      if (mode === 'back') {
+        const grad = ctx.createLinearGradient(0, path.p0.y, 0, path.p2.y)
+        grad.addColorStop(0, 'rgba(255, 255, 255, 0.56)')
+        grad.addColorStop(0.5, 'rgba(236, 232, 250, 0.28)')
+        grad.addColorStop(1, 'rgba(165, 152, 202, 0.36)')
+        ctx.strokeStyle = grad
+        ctx.lineWidth = tubeW
+        ctx.stroke()
+
+        // Outer soft border stroke
+        ctx.strokeStyle = 'rgba(155, 142, 192, 0.28)'
+        ctx.lineWidth = tubeW + 2.5
+        ctx.stroke()
+      } else {
+        // Subtle front translucent glass sheen over rolling pearls
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)'
+        ctx.lineWidth = tubeW * 0.88
+        ctx.stroke()
+
+        // Top glossy rim highlight
+        ctx.save()
+        ctx.translate(0, -tubeW * 0.34)
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)'
+        ctx.lineWidth = Math.max(2, tubeW * 0.085)
+        ctx.stroke()
+        ctx.restore()
+
+        // Bottom cool refraction line
+        ctx.save()
+        ctx.translate(0, tubeW * 0.36)
+        ctx.strokeStyle = 'rgba(148, 134, 188, 0.36)'
+        ctx.lineWidth = Math.max(1.5, tubeW * 0.065)
+        ctx.stroke()
+        ctx.restore()
+      }
+      ctx.restore()
+    }
+
+    const drawCupInteriorClip = (cup) => {
+      // Exact tapered interior polygon + generous open top margin above tube exits so falling pearls are never sliced
+      const topY = cup.rimBackY - cup.imgH * 0.09
+      ctx.beginPath()
+      ctx.moveTo(cup.cx - cup.rimInnerHalfW * 0.96, topY)
+      ctx.lineTo(cup.cx + cup.rimInnerHalfW * 0.96, topY)
+      ctx.lineTo(cup.cx + cup.wallTopHalfW * 0.975, cup.wallTopY)
+      ctx.lineTo(cup.cx + cup.wallMidHalfW * 0.975, cup.wallMidY)
+      ctx.lineTo(cup.cx + cup.baseHalfW * 0.975, cup.baseY - cup.baseCurveH * 0.35)
+      ctx.quadraticCurveTo(
+        cup.cx,
+        cup.baseY + cup.baseCurveH * 0.72,
+        cup.cx - cup.baseHalfW * 0.975,
+        cup.baseY - cup.baseCurveH * 0.35
+      )
+      ctx.lineTo(cup.cx - cup.wallMidHalfW * 0.975, cup.wallMidY)
+      ctx.lineTo(cup.cx - cup.wallTopHalfW * 0.975, cup.wallTopY)
+      ctx.closePath()
+    }
+
+    const drawCupFrontGlassSheen = (cup) => {
+      ctx.save()
+      drawCupInteriorClip(cup)
+      ctx.clip()
+
+      // Soft left-side vertical glass highlight over pearls
+      const leftGrad = ctx.createLinearGradient(
+        cup.cx - cup.wallMidHalfW,
+        0,
+        cup.cx - cup.wallMidHalfW * 0.25,
+        0
+      )
+      leftGrad.addColorStop(0, 'rgba(255, 255, 255, 0.22)')
+      leftGrad.addColorStop(0.28, 'rgba(255, 255, 255, 0.34)')
+      leftGrad.addColorStop(0.55, 'rgba(255, 255, 255, 0.04)')
+      leftGrad.addColorStop(1, 'rgba(255, 255, 255, 0)')
+      ctx.fillStyle = leftGrad
+      ctx.fillRect(
+        cup.cx - cup.rimInnerHalfW,
+        cup.rimCenterY,
+        cup.rimInnerHalfW * 2,
+        cup.baseY - cup.rimCenterY + 24
+      )
+
+      // Subtle right-side specular reflection band
+      const rightGrad = ctx.createLinearGradient(
+        cup.cx + cup.wallMidHalfW * 0.45,
+        0,
+        cup.cx + cup.wallMidHalfW,
+        0
+      )
+      rightGrad.addColorStop(0, 'rgba(255, 255, 255, 0)')
+      rightGrad.addColorStop(0.65, 'rgba(255, 255, 255, 0.22)')
+      rightGrad.addColorStop(1, 'rgba(235, 232, 248, 0.12)')
+      ctx.fillStyle = rightGrad
+      ctx.fillRect(
+        cup.cx,
+        cup.rimCenterY,
+        cup.rimInnerHalfW,
+        cup.baseY - cup.rimCenterY + 24
+      )
+
+      // Bottom plastic thickness glaze
+      const bottomGlaze = ctx.createLinearGradient(0, cup.baseY - cup.baseCurveH * 1.4, 0, cup.baseY + cup.baseCurveH)
+      bottomGlaze.addColorStop(0, 'rgba(255, 255, 255, 0)')
+      bottomGlaze.addColorStop(0.6, 'rgba(255, 255, 255, 0.14)')
+      bottomGlaze.addColorStop(1, 'rgba(218, 214, 234, 0.28)')
+      ctx.fillStyle = bottomGlaze
+      ctx.fillRect(
+        cup.cx - cup.wallMidHalfW,
+        cup.baseY - cup.baseCurveH * 1.4,
+        cup.wallMidHalfW * 2,
+        cup.baseCurveH * 2.6
+      )
+
+      ctx.restore()
+
+      // Subtle curved front rim lip highlight so falling pearls visibly drop *behind* the front rim
+      ctx.save()
+      ctx.beginPath()
+      ctx.ellipse(
+        cup.cx,
+        cup.rimCenterY,
+        cup.rimOuterHalfW * 0.99,
+        cup.imgH * 0.022,
+        0,
+        0.08 * Math.PI,
+        0.92 * Math.PI
+      )
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)'
+      ctx.lineWidth = Math.max(1.8, cup.imgW * 0.004)
+      ctx.stroke()
+      ctx.restore()
+    }
 
     const drawPearl = (x, y, r, style) => {
       const g = ctx.createRadialGradient(x - r * 0.32, y - r * 0.32, r * 0.08, x, y, r)
@@ -112,10 +439,10 @@ export default function RollingPearlsStage({
       ctx.fillStyle = style.highlight
       ctx.fill()
 
-      // Subtle rim light
+      // Subtle rim bounce light
       ctx.beginPath()
-      ctx.arc(x + r * 0.25, y + r * 0.35, r * 0.14, 0, Math.PI * 2)
-      ctx.fillStyle = 'rgba(255,255,255,0.2)'
+      ctx.arc(x + r * 0.26, y + r * 0.34, r * 0.14, 0, Math.PI * 2)
+      ctx.fillStyle = 'rgba(255,255,255,0.22)'
       ctx.fill()
     }
 
@@ -123,125 +450,172 @@ export default function RollingPearlsStage({
       const dt = Math.min((now - lastTime) / 1000, 0.05)
       lastTime = now
 
-      const rect = canvas.getBoundingClientRect()
-      const w = rect.width
-      const h = rect.height
-      const cx = w / 2
-      const { pearls: targetPearls, pearlSize: sizePct, dropSpeed: speedPct, isPlaying: active } =
-        configRef.current
+      const m = getMetrics()
+      if (!m) {
+        animId = requestAnimationFrame(render)
+        return
+      }
+      const { w, h, cup } = m
+      const {
+        pearls: targetPearls,
+        pearlSize: sizePct,
+        chewiness: chewyPct,
+        dropSpeed: speedPct,
+        isPlaying: active,
+      } = configRef.current
       const style = styleRef.current
 
       ctx.clearRect(0, 0, w, h)
 
-      // Responsive cup bounds (matches centered stage1-cup.jpg)
-      const cupBottomY = h * 0.785
-      const cupHalfW = Math.min(w * 0.085, 82)
-      const r = Math.max(7, Math.min(13.5, (7.5 + (sizePct / 100) * 5.2) * (w < 640 ? 0.75 : 1)))
+      const r = computePearlRadius(cup, sizePct)
+      const tubeW = Math.max(r * 2.55, cup.imgW * 0.044)
+      const tubes = getTubePaths(w, cup)
+      const speedFactor = 0.28 + (speedPct / 100) * 0.46
+      const bounceFactor = 0.18 + (chewyPct / 100) * 0.28
 
-      // Bezier tube centerlines
-      const leftP0 = { x: -20, y: h * 0.23 }
-      const leftP1 = { x: w * 0.16, y: h * 0.29 }
-      const leftP2 = { x: w * 0.24, y: h * 0.44 }
-      const leftP3 = { x: cx - cupHalfW * 0.52, y: h * 0.38 }
-
-      const rightP0 = { x: w + 20, y: h * 0.21 }
-      const rightP1 = { x: w * 0.84, y: h * 0.27 }
-      const rightP2 = { x: w * 0.76, y: h * 0.44 }
-      const rightP3 = { x: cx + cupHalfW * 0.52, y: h * 0.38 }
-
-      const speedFactor = 0.24 + (speedPct / 100) * 0.42
-
-      // Spawn rolling pearls continuously while playing
-      if (active) {
-        spawnTimer += dt
-        const interval = Math.max(0.18, 0.46 - (speedPct / 100) * 0.24)
-        if (spawnTimer >= interval && rolling.length < 22) {
-          spawnTimer = 0
-          const side = Math.random() > 0.5 ? 'left' : 'right'
-          rolling.push({
-            side,
-            t: 0,
-            speed: speedFactor * (0.85 + Math.random() * 0.3),
-            rOffset: (Math.random() - 0.5) * 2,
-          })
-        }
+      // Ensure cup starts populated even if image finished loading after first effect tick
+      if (settled.length === 0 && targetPearls > 0) {
+        const count = Math.min(targetPearls, 72)
+        for (let i = 0; i < count; i++) settled.push(createSettledPearl(cup, r, i))
+        relaxSettled(cup, r, 12)
       }
 
       // Sync settled count smoothly with slider
       const desiredSettled = Math.max(0, Math.min(targetPearls, 72))
       while (settled.length > desiredSettled) settled.pop()
-      while (settled.length < Math.min(desiredSettled, 20) && falling.length === 0) {
-        const i = settled.length
-        const row = Math.floor(i / 8)
-        const col = i % 8
-        settled.push({
-          x: cx + (col - 3.5) * (r * 1.65) + Math.sin(i * 7.1) * 4,
-          y: cupBottomY - row * (r * 1.45),
-          rOffset: (i % 3) * 0.5,
-        })
+      while (settled.length < Math.min(desiredSettled, 18) && falling.length === 0) {
+        settled.push(createSettledPearl(cup, r, settled.length))
       }
 
-      // Draw settled pearls inside cup bottom
+      // Spawn rolling pearls continuously while playing
+      if (active) {
+        spawnTimer += dt
+        const interval = Math.max(0.18, 0.46 - (speedPct / 100) * 0.24)
+        if (spawnTimer >= interval && rolling.length < 20) {
+          spawnTimer = 0
+          const side = Math.random() > 0.5 ? 'left' : 'right'
+          rolling.push({
+            side,
+            t: 0,
+            speed: speedFactor * (0.88 + Math.random() * 0.26),
+            rOffset: (Math.random() - 0.5) * 1.4,
+          })
+        }
+      }
+
+      // 1. Update settled pearls with gravity + organic packing strictly inside cup walls
+      const gravity = 820
       for (let i = 0; i < settled.length; i++) {
         const p = settled[i]
-        const row = Math.floor(i / 8)
-        const col = i % 8
-        const targetX = cx + (col - 3.5) * (r * 1.52) + Math.sin(i * 11.3) * 4
-        const targetY = cupBottomY - row * (r * 1.32) - Math.abs(Math.cos(i * 5.2)) * 2.5
-        p.x += (targetX - p.x) * 0.08
-        p.y += (targetY - p.y) * 0.08
-        drawPearl(p.x, p.y, r + p.rOffset * 0.35, style)
+        p.vy += gravity * dt * 0.55
+        p.vx *= 0.88
+        p.x += p.vx * dt
+        p.y += p.vy * dt
+        clampInsideCup(p, cup, r + p.rOffset * 0.35)
+      }
+      relaxSettled(cup, r, 4)
+
+      // 2. Update falling pearls dropping strictly inside the cup opening
+      for (let i = falling.length - 1; i >= 0; i--) {
+        const p = falling[i]
+        if (active) {
+          p.vy += 940 * dt
+          p.x += p.vx * dt
+          p.y += p.vy * dt
+          const pr = r + p.rOffset * 0.35
+
+          // Keep strictly inside the tapered glass walls during fall
+          const maxHalf = Math.max(pr * 0.5, cup.innerHalfWAtY(p.y) - pr * 1.08)
+          if (p.x < cup.cx - maxHalf) {
+            p.x = cup.cx - maxHalf
+            p.vx = Math.abs(p.vx) * bounceFactor
+          } else if (p.x > cup.cx + maxHalf) {
+            p.x = cup.cx + maxHalf
+            p.vx = -Math.abs(p.vx) * bounceFactor
+          }
+
+          // Check landing against top of settled pile or floor
+          let hit = false
+          const floorY = cup.curvedFloorY(p.x) - pr
+          if (p.y >= floorY) {
+            p.y = floorY
+            hit = true
+          } else {
+            for (let j = 0; j < settled.length; j++) {
+              const s = settled[j]
+              const sr = r + s.rOffset * 0.35
+              const dx = p.x - s.x
+              const dy = p.y - s.y
+              const minD = (pr + sr) * 0.96
+              if (dx * dx + dy * dy <= minD * minD && p.y < cup.baseY + cup.baseCurveH) {
+                hit = true
+                break
+              }
+            }
+          }
+
+          if (hit) {
+            if (settled.length < desiredSettled) {
+              settled.push({
+                x: p.x,
+                y: p.y,
+                vx: p.vx * 0.25,
+                vy: -Math.abs(p.vy) * bounceFactor * 0.3,
+                rOffset: p.rOffset,
+              })
+            }
+            falling.splice(i, 1)
+          }
+        }
       }
 
-      // Update & draw rolling pearls along glass tubes
+      // 3. Draw BACK layer of curved glass tubes
+      drawTubeLayer(tubes.left, tubeW, 'back')
+      drawTubeLayer(tubes.right, tubeW, 'back')
+
+      // 4. Draw ROLLING pearls inside the curved glass tubes
       for (let i = rolling.length - 1; i >= 0; i--) {
         const p = rolling[i]
         if (active) p.t += p.speed * dt
-        const pos =
-          p.side === 'left'
-            ? cubicBezier(leftP0, leftP1, leftP2, leftP3, Math.min(p.t, 1))
-            : cubicBezier(rightP0, rightP1, rightP2, rightP3, Math.min(p.t, 1))
-        drawPearl(pos.x, pos.y, r + p.rOffset * 0.3, style)
+        const path = p.side === 'left' ? tubes.left : tubes.right
+        const pos = cubicBezier(path.p0, path.p1, path.p2, path.p3, Math.min(p.t, 1))
+        drawPearl(pos.x, pos.y, r + p.rOffset * 0.35, style)
 
         if (p.t >= 1) {
           falling.push({
             x: pos.x,
             y: pos.y,
-            vx: p.side === 'left' ? 42 + Math.random() * 24 : -(42 + Math.random() * 24),
-            vy: -30 + Math.random() * 20,
+            // Aim smoothly inward toward the cup center so pearls fall cleanly into the mouth
+            vx: (p.side === 'left' ? 1 : -1) * (cup.imgW * (0.04 + Math.random() * 0.045)),
+            vy: -cup.imgH * (0.03 + Math.random() * 0.02),
             rOffset: p.rOffset,
           })
           rolling.splice(i, 1)
         }
       }
 
-      // Update & draw falling pearls dropping into cup
-      const surfaceY = cupBottomY - Math.floor(settled.length / 8) * (r * 1.32)
-      for (let i = falling.length - 1; i >= 0; i--) {
-        const p = falling[i]
-        if (active) {
-          p.vy += 860 * dt
-          p.x += p.vx * dt
-          p.y += p.vy * dt
-          // Keep gently inside cup walls
-          if (p.x < cx - cupHalfW + r) {
-            p.x = cx - cupHalfW + r
-            p.vx = Math.abs(p.vx) * 0.4
-          }
-          if (p.x > cx + cupHalfW - r) {
-            p.x = cx + cupHalfW - r
-            p.vx = -Math.abs(p.vx) * 0.4
-          }
-        }
-        drawPearl(p.x, p.y, r + p.rOffset * 0.3, style)
+      // 5. Draw FRONT glossy glass sheen over the rolling tubes
+      drawTubeLayer(tubes.left, tubeW, 'front')
+      drawTubeLayer(tubes.right, tubeW, 'front')
 
-        if (p.y >= surfaceY) {
-          if (settled.length < desiredSettled) {
-            settled.push({ x: p.x, y: surfaceY, rOffset: p.rOffset })
-          }
-          falling.splice(i, 1)
-        }
+      // 6. Draw FALLING & SETTLED pearls strictly clipped INSIDE the cup interior
+      ctx.save()
+      drawCupInteriorClip(cup)
+      ctx.clip()
+
+      for (let i = 0; i < settled.length; i++) {
+        const p = settled[i]
+        drawPearl(p.x, p.y, r + p.rOffset * 0.35, style)
       }
+      for (let i = 0; i < falling.length; i++) {
+        const p = falling[i]
+        drawPearl(p.x, p.y, r + p.rOffset * 0.35, style)
+      }
+
+      ctx.restore()
+
+      // 7. Draw translucent front glass sheen + curved front rim highlight OVER the pearls
+      drawCupFrontGlassSheen(cup)
 
       animId = requestAnimationFrame(render)
     }
@@ -250,7 +624,8 @@ export default function RollingPearlsStage({
 
     return () => {
       cancelAnimationFrame(animId)
-      window.removeEventListener('resize', resize)
+      window.removeEventListener('resize', handleResize)
+      cupImg.removeEventListener('load', handleImgLoad)
     }
   }, [])
 
@@ -284,10 +659,14 @@ export default function RollingPearlsStage({
         </motion.h1>
       </div>
 
-      {/* Central Visual: Empty Studio Cup + Curved Glass Tubes + Rolling Pearl Canvas */}
-      <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
+      {/* Central Visual: Empty Studio Cup + Pixel-locked Tubes & Rolling Pearl Canvas */}
+      <div
+        ref={containerRef}
+        className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center"
+      >
         {/* Centered studio cup image */}
         <img
+          ref={cupImgRef}
           src="/images/stage1-cup.jpg"
           alt="Brainicx clear bubble tea cup"
           className="absolute bottom-[13%] h-[68vh] max-h-[680px] w-auto object-contain select-none"
@@ -297,69 +676,7 @@ export default function RollingPearlsStage({
           }}
         />
 
-        {/* Curved Frosted Glass Tubes (SVG overlay behind/over pearls) */}
-        <svg
-          className="absolute inset-0 h-full w-full"
-          viewBox="0 0 1440 900"
-          preserveAspectRatio="none"
-          aria-hidden="true"
-        >
-          <defs>
-            <linearGradient id="glassTubeGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="rgba(255,255,255,0.72)" />
-              <stop offset="45%" stopColor="rgba(240,237,252,0.22)" />
-              <stop offset="100%" stopColor="rgba(165,155,198,0.42)" />
-            </linearGradient>
-          </defs>
-
-          {/* Left curved chute outer glass */}
-          <path
-            d="M -40 205 C 210 265, 330 395, 645 340"
-            fill="none"
-            stroke="url(#glassTubeGrad)"
-            strokeWidth="52"
-            strokeLinecap="round"
-          />
-          <path
-            d="M -40 190 C 210 250, 330 380, 645 325"
-            fill="none"
-            stroke="rgba(255,255,255,0.82)"
-            strokeWidth="3"
-            strokeLinecap="round"
-          />
-          <path
-            d="M -40 220 C 210 280, 330 410, 645 355"
-            fill="none"
-            stroke="rgba(155,142,190,0.42)"
-            strokeWidth="2.5"
-            strokeLinecap="round"
-          />
-
-          {/* Right curved chute outer glass */}
-          <path
-            d="M 1480 185 C 1230 245, 1110 395, 795 340"
-            fill="none"
-            stroke="url(#glassTubeGrad)"
-            strokeWidth="52"
-            strokeLinecap="round"
-          />
-          <path
-            d="M 1480 170 C 1230 230, 1110 380, 795 325"
-            fill="none"
-            stroke="rgba(255,255,255,0.82)"
-            strokeWidth="3"
-            strokeLinecap="round"
-          />
-          <path
-            d="M 1480 200 C 1230 260, 1110 410, 795 355"
-            fill="none"
-            stroke="rgba(155,142,190,0.42)"
-            strokeWidth="2.5"
-            strokeLinecap="round"
-          />
-        </svg>
-
-        {/* Live 60fps rolling & settling boba pearls */}
+        {/* Live 60fps curved glass tubes + rolling & cup-clipped settling boba pearls */}
         <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" />
       </div>
 
